@@ -79,6 +79,7 @@ android {
 
     buildTypes {
         release {
+            debuggable false
             // 有证书则签，无则不签（unsigned，由用户自签）
             if (signingConfigs.release.storeFile) {
                 signingConfig signingConfigs.release

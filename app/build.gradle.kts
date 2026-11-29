@@ -28,6 +28,7 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             // 配了 KEYSTORE_PATH -> release 证书签名；否则 unsigned（由用户自签）
             signingConfig = if (System.getenv("KEYSTORE_PATH") != null)

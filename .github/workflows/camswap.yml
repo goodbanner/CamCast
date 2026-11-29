@@ -5,7 +5,16 @@ on:
     paths:
       - 'camswap/**'
       - '.github/workflows/camswap.yml'
+      - 'tools/verify_release_apks.py'
   workflow_dispatch:
+    inputs:
+      sign_release:
+        description: Sign with the configured release keystore (otherwise unsigned)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   apk:
@@ -38,41 +47,53 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "ndk;25.1.8937393" "cmake;3.22.1"
 
-      - name: Build debug + release APKs
+      - name: Build release APKs
+        id: build
         shell: bash
         env:
+          SIGN_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_release || false }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.jks
-            export KEYSTORE_PATH=/tmp/release.jks
-            echo "release keystore configured"
-          else
-            echo "no keystore secret -> unsigned release APK"
+          set -euo pipefail
+          unset KEYSTORE_PATH
+          mode=unsigned
+          if [ "$SIGN_RELEASE" = true ]; then
+            : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}"
+            : "${KEYSTORE_PASSWORD:?Missing KEYSTORE_PASSWORD}"
+            : "${KEY_ALIAS:?Missing KEY_ALIAS}"
+            : "${KEY_PASSWORD:?Missing KEY_PASSWORD}"
+            umask 077
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            mode=signed
           fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
           cd camswap
           for i in 1 2 3; do
-            echo "== attempt $i =="
-            if gradle assembleDebug assembleRelease --no-daemon; then
+            echo "== attempt $i ($mode release) =="
+            if gradle :app:assembleRelease --no-daemon; then
               exit 0
             fi
             if [ "$i" -lt 3 ]; then sleep 60; fi
           done
           exit 1
 
-      - name: Upload CamSwap debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: CamSwap-debug
-          path: camswap/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Verify release APKs
+        run: >-
+          python3 tools/verify_release_apks.py
+          --signing "${{ steps.build.outputs.mode }}"
+          --report release-verification.json
+          'io.github.zensu357.camswap=camswap/app/build/outputs/apk/release/*.apk'
 
-      - name: Upload CamSwap release APK
+      - name: Upload CamSwap release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: CamSwap-release
-          path: camswap/app/build/outputs/apk/release/*.apk
+          name: CamSwap-release-${{ steps.build.outputs.mode }}
+          path: |
+            camswap/app/build/outputs/apk/release/*.apk
+            release-verification.json
           if-no-files-found: error

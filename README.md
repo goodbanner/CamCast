@@ -23,13 +23,29 @@ Android 前置摄像头采集 + 可定制参数 RTMP 推流 app。基于 [RootEn
 
 ## 构建
 
-GitHub Actions（`.github/workflows/build.yml`）：
+GitHub Actions 默认生成**未签名 release APK**，不再上传 debug APK：
 
-1. push 自动触发，或 Actions 页手动 `Run workflow`
-2. JDK 17 + Gradle 8.9 + `assembleDebug`
-3. 产物在 Artifacts 里的 `CamCast-debug`
+- `build`：JDK 17 + Gradle 9.7.1，构建 CamCast 和 CamProbe；附件为 `CamCast-release-unsigned`、`CamProbe-release-unsigned`。
+- `camswap-build`：JDK 17 + Gradle 8.11.1，构建 CamSwap 的三个 ABI；附件为 `CamSwap-release-unsigned`，真机按 CPU 架构选择 APK（常见为 `arm64-v8a`）。
+- push 自动触发，或 Actions 页手动 `Run workflow`；默认不勾选 `sign_release`。
+- 每次构建都会检查包名、`DEBUGGABLE=false`、签名模式和 ZIP 完整性，并附上带 SHA-256 的 `release-verification.json`。
 
-本地（可选）：`gradle assembleDebug`（无需 wrapper jar，CI 用 setup-gradle 指定版本）。
+未签名 APK 需要先用你固定保管的密钥签名才能安装。后续版本使用同一密钥；更换证书不能直接普通覆盖旧的 debug 签名安装，先备份数据并安排迁移。
+
+需要 CI 直接签名时，在仓库 Secrets 配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，手动运行时勾选 `sign_release`。附件名以 `-signed` 结尾；缺少密钥或使用 Android Debug 证书会让构建失败，不会静默降级。
+
+本地构建（无需 wrapper jar，使用对应版本的 Gradle）：
+
+```bash
+# CamCast + CamProbe：不设置 KEYSTORE_PATH 时输出 unsigned release
+unset KEYSTORE_PATH
+gradle :app:assembleRelease :probe:assembleRelease
+# CamSwap 另在 camswap/ 项目运行；需按工作流准备 Dobby、NDK 和 CMake
+# 若配置了 camswap/local.properties 的发行密钥，本地 CamSwap 会使用该密钥
+(cd camswap && gradle :app:assembleRelease)
+```
+
+本地发行签名也可通过 `KEYSTORE_PATH`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 指定；三个应用均不将 release 回退为 debug 签名。
 
 ## 验证输出格式
 
